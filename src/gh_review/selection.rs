@@ -7,7 +7,8 @@ use crate::config::Harness;
 pub(super) fn relevant(harness: Harness, id: &str) -> bool {
   match harness {
     Harness::Cursor => id == "auto_pool",
-    Harness::Grok => matches!(id, "weekly" | "weekly_grokbuild"),
+    // `auto_pool`: a Grok Build signed in with a Cursor account draws on its native-model pool.
+    Harness::Grok => matches!(id, "weekly" | "weekly_grokbuild" | "auto_pool"),
     _ => true,
   }
 }

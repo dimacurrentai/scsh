@@ -36,7 +36,7 @@ pub fn catalog_models(harness: Harness) -> &'static [CatalogModel] {
       CatalogModel { id: "gpt-5.6-spark", kind: "builtin" },
     ],
     Harness::Grok => {
-      &[CatalogModel { id: "grok-build", kind: "primary" }, CatalogModel { id: "grok-4.5", kind: "builtin" }]
+      &[CatalogModel { id: "grok-4.7", kind: "primary" }, CatalogModel { id: "grok-4.5", kind: "builtin" }]
     }
     Harness::Cursor => {
       &[CatalogModel { id: "auto", kind: "primary" }, CatalogModel { id: "composer-2.5", kind: "builtin" }]
@@ -401,7 +401,7 @@ mod tests {
       (Harness::Opencode, "openai/gpt-5.6-luna"),
       (Harness::Claude, "sonnet"),
       (Harness::Codex, "gpt-5.6-luna"),
-      (Harness::Grok, "grok-build"),
+      (Harness::Grok, "grok-4.7"),
       (Harness::Cursor, "auto"),
       (Harness::Cline, "cline-pass/glm-5.3"),
     ];
@@ -468,11 +468,11 @@ mod tests {
   fn render_setup_batch_yaml_lists_invocations() {
     let yaml = render_setup_batch_yaml(&[SetupTestRequest {
       harness: Harness::Grok,
-      model: "grok-composer-2.5-fast".into(),
+      model: "composer-2.5".into(),
       effort: None,
     }]);
     assert!(yaml.contains("harness: grok"), "{yaml}");
-    assert!(yaml.contains("model: grok-composer-2.5-fast"), "{yaml}");
+    assert!(yaml.contains("model: composer-2.5"), "{yaml}");
   }
 
   #[test]

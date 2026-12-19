@@ -144,10 +144,11 @@ If Setup says **Found via keychain** or **Missing**, the running daemon did not 
 
 ## grok — Grok CLI (Grok Build)
 
-- **Install:** `npm install -g @xai-official/grok` (the npm distribution of Grok Build).
+- **Install:** `curl -fsSL https://x.ai/cli/unified/install.sh | bash` (Grok Build 2.x, which merged the Cursor CLI; npm's `@xai-official/grok` is the older 1.x line). It also takes over the `agent` command. Inside containers `scsh` installs the pinned `GROK_VERSION` from `src/Dockerfile`, so the host version does not need to match.
 - **Log in:** `grok login` (browser OIDC), or `grok login --device-auth` for the device-code
   flow on a browserless host. Alternatively create an API key at
   [console.x.ai](https://console.x.ai) and export it as `XAI_API_KEY`.
+- **Cursor accounts:** Grok Build 2.x also signs in with a Cursor account. `scsh quota grok` then reports that account's Cursor usage.
 - **Artifact produced:** `$GROK_HOME/auth.json` (default `~/.grok/auth.json`).
 - **Unattended startup:** `scsh` passes `--always-approve --trust --no-plan` inside the ephemeral container. Tool approval and folder trust are separate: `--trust` prevents the startup confirmation and enables project instructions and skills without requiring a host trust entry. `--no-plan` removes plan mode, whose exit waits for a human to approve the plan.
 - **No questions:** `scsh` sets `GROK_ASK_USER_QUESTION=false` in the container, which removes Grok's `ask_user_question` tool. Otherwise the model can open a question card that blocks the TUI until someone answers, and nobody does. The TUI ignores `--disallowed-tools`, which works only in headless mode.

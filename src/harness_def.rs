@@ -2732,7 +2732,7 @@ params:
     let expected = [
       ("smoke-pr-claude", "claude", "sonnet"),
       ("smoke-pr-codex", "codex", "gpt-5.6-luna"),
-      ("smoke-pr-grok", "grok", "grok-composer-2.5-fast"),
+      ("smoke-pr-grok", "grok", "composer-2.5"),
       ("smoke-pr-cursor", "cursor", "composer-2.5-fast"),
     ];
     for (name, harness, model) in expected {

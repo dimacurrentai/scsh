@@ -50,5 +50,5 @@ invocations:
     commits: true
   grok-build:
     harness: grok
-    model: grok-build
+    model: grok-4.7
     commits: true

@@ -23,7 +23,7 @@ invocations:
     model: auto
   grok-build:
     harness: grok
-    model: grok-build
+    model: grok-4.7
   cline-glm-5.3:
     harness: cline
     model: cline-pass/glm-5.3

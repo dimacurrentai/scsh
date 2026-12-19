@@ -600,26 +600,6 @@ fn codex_tokens(usage: &Value) -> Option<Tokens> {
   })
 }
 
-/// Identify the primary Grok session from its native event stream. Child usage is
-/// folded into its parent's turn totals, so summing every session would double-count.
-pub(crate) fn grok_primary_session(events: &str) -> Result<Option<String>, ()> {
-  let mut primary = None;
-  for line in events.lines().filter(|line| !line.trim().is_empty()) {
-    let event = json::parse(line).map_err(|_| ())?;
-    if string(&event, "type") == Some("turn_started") {
-      let relationship = string(&event, "session_relationship").ok_or(())?;
-      if relationship == "primary" {
-        let id = string(&event, "session_id").ok_or(())?;
-        if primary.as_deref().is_some_and(|previous| previous != id) {
-          return Err(());
-        }
-        primary = Some(id.to_string());
-      }
-    }
-  }
-  Ok(primary)
-}
-
 /// Summarize the opencode plugin stream ([`OPENCODE_PLUGIN_JS`]). Each assistant message is
 /// one model call; its last `message.updated` carries final counters once `time.completed` is
 /// set. opencode's `input` already excludes cache reads; reasoning is billed as output. The
@@ -718,75 +698,6 @@ pub fn opencode_request_tokens(stream: &str) -> Vec<(u64, u64)> {
     }
   }
   messages.into_values().collect()
-}
-
-/// Grok 1.0.34's `_x.ai/session/update` records contain per-prompt bills, not
-/// cumulative session totals. Only the primary stream is supplied: its bills
-/// already include subagents. Ignore context-window telemetry and modelUsage
-/// breakdowns, and honor usageIsIncomplete (including outstanding subagent bills).
-/// Source: xai-org/grok-build, xai-grok-shell/src/extensions/notification.rs.
-pub fn grok_session_summary(stream: &str) -> Summary {
-  let mut turns = BTreeMap::new();
-  let mut session = None;
-  let mut finished = false;
-  for line in stream.lines().filter(|line| !line.trim().is_empty()) {
-    let Ok(event) = json::parse(line) else { return unavailable(Harness::Grok) };
-    let Some(params) = field(&event, "params") else { return unavailable(Harness::Grok) };
-    let Some(id) = string(params, "sessionId") else { return unavailable(Harness::Grok) };
-    if session.as_deref().is_some_and(|previous| previous != id) {
-      return unavailable(Harness::Grok);
-    }
-    session = Some(id.to_string());
-    let Some(update) = field(params, "update") else { return unavailable(Harness::Grok) };
-    match string(update, "sessionUpdate") {
-      Some("turn_completed") => {
-        if string(&event, "method") != Some("_x.ai/session/update") {
-          return unavailable(Harness::Grok);
-        }
-        let Some(prompt) = string(update, "prompt_id") else { return unavailable(Harness::Grok) };
-        let Some(usage) = field(update, "usage") else { return unavailable(Harness::Grok) };
-        let Some(tokens) = grok_tokens(usage) else { return unavailable(Harness::Grok) };
-        let Some(calls) = count(usage, "modelCalls") else { return unavailable(Harness::Grok) };
-        let bill = (tokens, calls);
-        if turns.get(prompt).is_some_and(|previous| previous != &bill || !finished) {
-          return unavailable(Harness::Grok);
-        }
-        turns.insert(prompt.to_string(), bill);
-        finished = string(update, "stop_reason") == Some("end_turn");
-      }
-      Some(
-        "user_message_chunk"
-        | "agent_message_chunk"
-        | "agent_thought_chunk"
-        | "tool_call"
-        | "tool_call_update"
-        | "tool_call_delta_chunk",
-      ) => finished = false,
-      _ => {}
-    }
-  }
-  if turns.is_empty() {
-    return unavailable(Harness::Grok);
-  }
-  let mut total = Tokens { input: 0, output: 0, cache_read: 0, cache_write: Some(0) };
-  let mut calls = 0u64;
-  for (tokens, count) in turns.values() {
-    if !add_tokens(&mut total, tokens) {
-      return unavailable(Harness::Grok);
-    }
-    let Some(sum) = calls.checked_add(*count).filter(|n| *n <= 9_007_199_254_740_991) else {
-      return unavailable(Harness::Grok);
-    };
-    calls = sum;
-  }
-  Summary {
-    harness: Harness::Grok,
-    complete: finished,
-    tokens: Some(total),
-    llm_round_trips: Some(calls),
-    // The primary transcript omits child tool calls; do not present a partial count as exact.
-    tool_calls: None,
-  }
 }
 
 /// One Cline session: its `<id>.json` document and, when present, `<id>.messages.json`.
@@ -895,6 +806,29 @@ fn cline_tokens(usage: &Value) -> Option<Tokens> {
     cache_read,
     cache_write: Some(cache_write),
   })
+}
+
+/// Summarize the `usage.json` Grok Build 2.x keeps per session. `session` is the running total
+/// and is rewritten during a turn; `turns` gains an entry only when a turn ends. The turn is
+/// over exactly when the finished turns account for every call in the total. Subagents write
+/// no file of their own: their spend is folded into the parent's.
+pub fn grok_usage_file_summary(text: &str) -> Summary {
+  let Ok(root) = json::parse(text) else { return unavailable(Harness::Grok) };
+  let Some(session) = field(&root, "session") else { return unavailable(Harness::Grok) };
+  let (Some(tokens), Some(calls)) = (grok_tokens(session), count(session, "modelCalls")) else {
+    return unavailable(Harness::Grok);
+  };
+  let finished = match field(&root, "turns") {
+    Some(Value::Array(turns)) => turns.iter().try_fold(0u64, |sum, turn| sum.checked_add(count(turn, "modelCalls")?)),
+    _ => None,
+  };
+  Summary {
+    harness: Harness::Grok,
+    complete: calls > 0 && finished == Some(calls),
+    tokens: Some(tokens),
+    llm_round_trips: Some(calls),
+    tool_calls: None,
+  }
 }
 
 fn grok_tokens(usage: &Value) -> Option<Tokens> {
@@ -1057,76 +991,52 @@ mod tests {
     assert!(!claude.complete);
     assert!(claude.has_started_work(), "a torn trailing line must not hide the finished response");
     assert!(claude_session_summary(&[Some(r#"{"type":"user","message":{"content":"go"}}"#.into())]).is_none());
-    assert!(grok_session_summary(GROK).has_started_work());
-    assert!(!grok_session_summary("").has_started_work());
+    assert!(grok_usage_file_summary(GROK_USAGE_FILE).has_started_work());
+    assert!(!grok_usage_file_summary("").has_started_work());
   }
 
-  pub(crate) const GROK: &str = include_str!("../tests/fixtures/grok-usage/updates.jsonl");
+  pub(crate) const GROK_USAGE_FILE: &str = include_str!("../tests/fixtures/grok-usage/usage.json");
 
   #[test]
-  fn grok_real_turn_matches_native_usage_and_round_trips() {
-    let summary = grok_session_summary(GROK);
+  fn grok_usage_file_is_complete_only_once_its_turns_cover_the_session() {
+    let summary = grok_usage_file_summary(GROK_USAGE_FILE);
     assert!(summary.complete);
-    assert_eq!(summary.tokens, Some(Tokens { input: 20_974, output: 191, cache_read: 19_456, cache_write: Some(0) }));
-    assert_eq!(summary.llm_round_trips, Some(2));
-    assert_eq!(summary.tool_calls, None);
+    assert_eq!(summary.tokens, Some(Tokens { input: 25_223, output: 891, cache_read: 115_200, cache_write: Some(0) }));
+    assert_eq!(summary.llm_round_trips, Some(8));
     assert_eq!(Summary::from_json(&summary.to_json()), Some(summary));
-  }
 
-  #[test]
-  fn grok_counts_turns_once_and_does_not_add_model_breakdowns() {
-    let completed = GROK.lines().last().unwrap();
-    let duplicated = format!("{GROK}{completed}");
-    assert_eq!(grok_session_summary(&duplicated), grok_session_summary(GROK));
-    let two_turns = format!("{GROK}{}", GROK.replace("prompt-1", "prompt-2"));
-    let summary = grok_session_summary(&two_turns);
-    assert!(summary.complete);
-    assert_eq!(summary.tokens.unwrap().input, 41_948);
-    assert_eq!(summary.llm_round_trips, Some(4));
+    // Mid-turn: counters are live, but no finished turn covers them yet.
+    let open = r#"{"session": {"inputTokens": 28218, "outputTokens": 100, "cachedReadTokens": 0,
+      "cacheCreationTokens": 0, "totalTokens": 28318, "modelCalls": 2}, "turns": []}"#;
+    let open_summary = grok_usage_file_summary(open);
+    assert!(!open_summary.complete && open_summary.has_started_work());
+    let second_turn = open.replace("[]", r#"[{"modelCalls": 1}]"#);
+    assert!(!grok_usage_file_summary(&second_turn).complete, "an earlier turn does not finish the current one");
+
+    for bad in ["", "{}", "[]", &open.replace("28318", "1"), &open.replace("\"modelCalls\": 2", "\"modelCalls\": -1")] {
+      assert_eq!(grok_usage_file_summary(bad).tokens, None, "{bad}");
+    }
   }
 
   #[test]
   fn grok_rejects_missing_partial_inconsistent_or_invalid_counters() {
+    let usage = r#"{"session": {"inputTokens": 40430, "outputTokens": 191, "cachedReadTokens": 19456,
+      "cacheCreationTokens": 100, "totalTokens": 40621, "modelCalls": 2}, "turns": [{"modelCalls": 2}]}"#;
+    let tokens = grok_usage_file_summary(usage).tokens.unwrap();
+    assert_eq!((tokens.input, tokens.cache_write), (20_874, Some(100)), "cache writes are disjoint from input");
     for (from, to) in [
-      ("\"inputTokens\":40430", "\"inputTokens\":-1"),
-      ("\"outputTokens\":191", "\"outputTokens\":1.5"),
-      ("\"cachedReadTokens\":19456", "\"cachedReadTokens\":50000"),
-      ("\"cacheCreationTokens\":0,", ""),
-      ("\"modelCalls\":2", "\"modelCalls\":null"),
-      ("\"totalTokens\":40621", "\"totalTokens\":1"),
-      ("\"usage\":{", "\"usage\":{\"usageIsIncomplete\":true,"),
-      ("\"usage\":{", "\"usage\":{\"usageIsIncomplete\":\"false\","),
+      ("\"inputTokens\": 40430", "\"inputTokens\": -1"),
+      ("\"outputTokens\": 191", "\"outputTokens\": 1.5"),
+      ("\"cachedReadTokens\": 19456", "\"cachedReadTokens\": 50000"),
+      ("\"cacheCreationTokens\": 100,", ""),
+      ("\"modelCalls\": 2}, ", "\"modelCalls\": null}, "),
+      ("\"totalTokens\": 40621", "\"totalTokens\": 1"),
+      ("\"session\": {", "\"session\": {\"usageIsIncomplete\": true, "),
     ] {
-      let summary = grok_session_summary(&GROK.replace(from, to));
+      let summary = grok_usage_file_summary(&usage.replace(from, to));
       assert!(!summary.complete, "{to}");
       assert_eq!(summary.tokens, None, "{to}");
     }
-    assert_eq!(grok_session_summary("").tokens, None);
-    assert_eq!(grok_session_summary(&format!("{GROK}{{")).tokens, None);
-    let conflict = format!("{GROK}{}", GROK.lines().last().unwrap().replace("\"modelCalls\":2", "\"modelCalls\":3"));
-    assert_eq!(grok_session_summary(&conflict).tokens, None);
-  }
-
-  #[test]
-  fn grok_cache_writes_are_disjoint_and_sum_overflow_is_unavailable() {
-    let summary = grok_session_summary(&GROK.replace("\"cacheCreationTokens\":0", "\"cacheCreationTokens\":100"));
-    let tokens = summary.tokens.unwrap();
-    assert_eq!(tokens.input, 20_874);
-    assert_eq!(tokens.cache_write, Some(100));
-    let large = GROK.replace("\"modelCalls\":2", "\"modelCalls\":9007199254740991");
-    assert!(grok_session_summary(&large).complete);
-    assert!(!grok_session_summary(&format!("{large}{}", large.replace("prompt-1", "prompt-2"))).complete);
-  }
-
-  #[test]
-  fn grok_waits_for_final_bill_and_rejects_stale_completion_after_resuming() {
-    let open = GROK.lines().filter(|line| !line.contains("turn_completed")).collect::<Vec<_>>().join("\n");
-    assert!(!grok_session_summary(&open).complete);
-    assert!(grok_session_summary(GROK).complete);
-    let resumed = format!("{GROK}{}\n", GROK.lines().next().unwrap());
-    assert!(!grok_session_summary(&resumed).complete);
-    assert!(!grok_session_summary(&format!("{resumed}{}", GROK.lines().last().unwrap())).complete);
-    assert!(!grok_session_summary(&GROK.replace("end_turn", "cancelled")).complete);
   }
 
   // Hook input_tokens includes cache. Last stop is the cumulative turn total.

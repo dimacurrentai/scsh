@@ -1158,6 +1158,10 @@ fn grok_quota() -> HarnessQuota {
   let Ok(text) = std::fs::read_to_string(&path) else {
     return HarnessQuota::down(h, "error", "could not read the grok auth file", "");
   };
+  // Signed in with a Cursor account, Grok Build bills that account: xAI's endpoint answers 401.
+  if let Some(token) = parse_grok_cursor_session(&text) {
+    return cursor_usage(h, &token, "the stored grok session was rejected", "grok");
+  }
   let token = match parse_grok_auth(&text) {
     Ok(t) => t,
     Err(e) => return HarnessQuota::down(h, "error", &e, ""),
@@ -1185,6 +1189,15 @@ fn grok_quota() -> HarnessQuota {
     429 => rate_limited(h, "billing endpoint"),
     code => HarnessQuota::down(h, "error", &format!("billing endpoint answered HTTP {code}"), ""),
   }
+}
+
+/// The entry Grok Build 2.x stores for a Cursor account.
+const GROK_CURSOR_SESSION: &str = "cursor::session";
+
+/// The session key of a Grok login made with a Cursor account, when that is the login stored.
+fn parse_grok_cursor_session(text: &str) -> Option<String> {
+  let Ok(Value::Object(root)) = json::parse(text) else { return None };
+  get_str(get_obj(&root, GROK_CURSOR_SESSION)?, "key").map(str::to_string)
 }
 
 /// `~/.grok/auth.json` is keyed by auth-provider URL; each value carries the session `key`.
@@ -1249,6 +1262,12 @@ fn cursor_quota() -> HarnessQuota {
   let Some(token) = cursor_token() else {
     return HarnessQuota::down(h, "missing", "no Cursor login found", "run `cursor-agent login` on the host");
   };
+  cursor_usage(h, &token, "the stored Cursor token was rejected", "cursor-agent")
+}
+
+/// A Cursor account's usage, read with `token` and reported for `h`: cursor-agent, or a Grok
+/// Build signed in with that account.
+fn cursor_usage(h: Harness, token: &str, rejected: &str, cli: &str) -> HarnessQuota {
   let headers = [
     format!("Authorization: Bearer {token}"),
     "Content-Type: application/json".to_string(),
@@ -1270,9 +1289,7 @@ fn cursor_quota() -> HarnessQuota {
       }
       Err(e) => HarnessQuota::down(h, "error", &e, ""),
     },
-    401 | 403 => {
-      HarnessQuota::down(h, "expired", "the stored Cursor token was rejected", &expired_hint("cursor-agent"))
-    }
+    401 | 403 => HarnessQuota::down(h, "expired", rejected, &expired_hint(cli)),
     429 => rate_limited(h, "usage endpoint"),
     code => HarnessQuota::down(h, "error", &format!("usage endpoint answered HTTP {code}"), ""),
   }
@@ -1749,6 +1766,9 @@ mod tests {
       "expires_at": "2026-07-23T17:56:00.000000Z"}}"#;
     assert_eq!(parse_grok_auth(auth).unwrap(), "sess-5");
     assert!(parse_grok_auth("{}").is_err());
+    assert_eq!(parse_grok_cursor_session(auth), None, "a grok.com login keeps xAI's billing endpoint");
+    let cursor = r#"{"cursor::session": {"key": "sess-6", "expires_at": "2027-02-02T22:13:44Z"}}"#;
+    assert_eq!(parse_grok_cursor_session(cursor).as_deref(), Some("sess-6"));
     assert_eq!(
       parse_grok_subscription(r#"{"subscriptionTier": "GrokPro", "hasGrokCodeAccess": true}"#).as_deref(),
       Some("GrokPro")

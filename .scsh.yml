@@ -111,7 +111,7 @@ skills:
         profile: local-agents-credentials
       creds-grok-build:
         harness: grok
-        model: grok-build
+        model: grok-4.7
         effort: low
         profile: local-agents-credentials
       # The headless-compare profile (HEADLESS-COMPARE.md): each agent twice on the same

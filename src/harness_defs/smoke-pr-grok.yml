@@ -36,5 +36,5 @@ task: |
 invocations:
   run:
     harness: grok
-    model: grok-composer-2.5-fast
+    model: composer-2.5
     commits: true

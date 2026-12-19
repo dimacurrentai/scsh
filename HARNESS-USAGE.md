@@ -45,7 +45,7 @@ Cache hits launch no agent and are exempt from new accounting.
 The session browser shows one small usage line below the recording only after the attempt
 has finished. A cache hit launches no harness and therefore creates no new usage record.
 
-Grok reads `_x.ai/session/update` → `turn_completed.usage` in the primary session’s `updates.jsonl`. It sums distinct prompt bills, including Grok’s folded subagent usage; it does not add child transcripts or per-model breakdowns again. `usageIsIncomplete`, missing counters, malformed records, and conflicting duplicate bills prevent successful accounting. The final turn must end with `end_turn`, and the transcript must be at least as recent as the result file. Model-call counts come from `modelCalls`; tool counts remain unavailable because the primary stream does not contain all child tool calls.
+Grok reads the session's `agent-host/sessions/<id>/usage.json` under `GROK_HOME`, which Grok Build 2.x rewrites as it works. Its `session` object is the running total, with subagent usage folded in; `turns` gains an entry when a turn ends. Accounting is complete only once the finished turns cover every model call in `session`, and the file must be at least as recent as the result file. Missing, malformed, or inconsistent counters, or two session files in one attempt, prevent successful accounting. Model-call counts come from `modelCalls`; tool counts remain unavailable. Grok Build 1.x stored a different transcript and is no longer read.
 
 ## Stable schema
 
