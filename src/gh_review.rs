@@ -8,7 +8,8 @@
 //! - `plan`: which harnesses run. Credentials first ([`crate::runtime::check_harness_host`]),
 //!   then quota ([`crate::quota::fetch`]): a harness sits out when its long window (weekly,
 //!   monthly, billing cycle) has under 10% left or its 5-hour window under 25%.
-//!   Cursor checks only its native-model pool; Grok checks shared credits and GrokBuild.
+//!   Cursor checks only its native-model pool; Grok checks shared credits and GrokBuild,
+//!   or the native-model pool when it is signed in with a Cursor account.
 //!   Cursor takes the lane whenever it is cleared; Grok is the fallback. Fewer than
 //!   [`MIN_HARNESSES`] runnable harnesses fails the plan — and with it the job — up front.
 //! - `publish`: post the review the in-container `prepare_review` step wrote, through `gh`,
@@ -97,7 +98,7 @@ pub fn decide(harness: Harness, credentials: Result<(), String>, quota: Option<&
           "; native-model quota unavailable; running anyway"
         }
         Harness::Cursor => "; eligibility uses native-model pool only",
-        Harness::Grok => "; eligibility uses shared credits and GrokBuild",
+        Harness::Grok => "; eligibility uses shared credits and GrokBuild, or a Cursor login's native-model pool",
         _ => "",
       };
       HarnessPlan { harness, verdict: VERDICT_RUN, note: format!("{}{pool_note}", q.summary) }

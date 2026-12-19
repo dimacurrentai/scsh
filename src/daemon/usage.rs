@@ -148,7 +148,7 @@ fn accounting_bytes(harness: crate::config::Harness, dir: &Path) -> u64 {
     crate::config::Harness::Codex => {
       jsonl_files(&dir.join(crate::runtime::CODEX_FORWARD_REL).join("sessions")).unwrap_or_default()
     }
-    crate::config::Harness::Grok => grok_transcript(dir).into_iter().collect(),
+    crate::config::Harness::Grok => grok_usage_file(dir).into_iter().collect(),
     crate::config::Harness::Cline => cline_session_files(dir).into_iter().flat_map(|(s, m)| [s, m]).collect(),
     crate::config::Harness::Opencode => vec![opencode_events(dir)],
     _ => return 0,
@@ -168,7 +168,7 @@ fn completed_usage(harness: crate::config::Harness, dir: &Path, result: &Path) -
       jsonl_files(&dir.join(crate::runtime::CLAUDE_AUTH_REL).join(".claude/projects")).ok()?
     }
     crate::config::Harness::Codex => jsonl_files(&dir.join(crate::runtime::CODEX_FORWARD_REL).join("sessions")).ok()?,
-    crate::config::Harness::Grok => vec![grok_transcript(dir).ok()?],
+    crate::config::Harness::Grok => vec![grok_usage_file(dir).ok()?],
     crate::config::Harness::Cline => cline_session_files(dir).into_iter().map(|(session, _)| session).collect(),
     crate::config::Harness::Opencode => vec![opencode_events(dir)],
     _ => return None,
@@ -201,7 +201,7 @@ fn completed_usage(harness: crate::config::Harness, dir: &Path, result: &Path) -
     crate::config::Harness::Cursor => cursor_hook_summary(streams.first()?.as_deref()?),
     crate::config::Harness::Claude => crate::usage::claude_session_summary(&streams)?,
     crate::config::Harness::Codex => crate::usage::codex_session_summary(&streams)?,
-    crate::config::Harness::Grok => crate::usage::grok_session_summary(streams.first()?.as_deref()?),
+    crate::config::Harness::Grok => crate::usage::grok_usage_file_summary(streams.first()?.as_deref()?),
     crate::config::Harness::Cline => cline_summary(dir),
     crate::config::Harness::Opencode => crate::usage::opencode_events_summary(streams.first()?.as_deref()?),
     _ => return None,
@@ -245,10 +245,10 @@ pub fn from_run_dir(harness: crate::config::Harness, run_dir: &Path) -> Option<S
       )
     }
     crate::config::Harness::Grok => Some(
-      grok_transcript(run_dir)
+      grok_usage_file(run_dir)
         .and_then(std::fs::read_to_string)
         .ok()
-        .map(|stream| crate::usage::grok_session_summary(&stream))
+        .map(|text| crate::usage::grok_usage_file_summary(&text))
         .unwrap_or_else(|| unavailable(Harness::Grok)),
     ),
     crate::config::Harness::Cline | crate::config::Harness::ClineHeadless => Some(cline_summary(run_dir)),
@@ -326,31 +326,22 @@ pub fn native_work_started(harness: crate::config::Harness, run_dir: &Path) -> b
       .any(|(session, _)| std::fs::read_to_string(session).is_ok_and(|text| crate::usage::cline_session_running(&text)))
 }
 
-/// Fresh GROK_HOME contains one primary session plus optional children. The primary
-/// bills already fold in child spend. Select it by native metadata, never directory order.
-fn grok_transcript(run_dir: &Path) -> std::io::Result<PathBuf> {
-  let root = run_dir.join(crate::runtime::GROK_FORWARD_REL).join("sessions");
-  let files = jsonl_files(&root)?;
-  let mut primary = None;
-  for events in files.iter().filter(|path| path.file_name().is_some_and(|name| name == "events.jsonl")) {
-    let text = std::fs::read_to_string(events)?;
-    let id =
-      crate::usage::grok_primary_session(&text).map_err(|_| std::io::Error::other("invalid Grok session metadata"))?;
-    if let Some(id) = id {
-      let dir = events.parent().ok_or_else(|| std::io::Error::other("missing Grok session directory"))?;
-      if dir.file_name().and_then(|name| name.to_str()) != Some(&id) {
-        return Err(std::io::Error::other("Grok session id does not match its directory"));
-      }
-      let updates = dir.join("updates.jsonl");
-      if !files.contains(&updates) {
-        return Err(std::io::Error::other("missing Grok session updates"));
-      }
-      if primary.replace(updates).is_some() {
-        return Err(std::io::Error::other("more than one primary Grok session in one attempt"));
-      }
+/// The `usage.json` of this attempt's one Grok session. A fresh GROK_HOME holds one primary
+/// session; a subagent's directory has no `usage.json`, as its spend is folded into the parent's.
+fn grok_usage_file(run_dir: &Path) -> std::io::Result<PathBuf> {
+  let root = run_dir.join(crate::runtime::GROK_FORWARD_REL).join("agent-host/sessions");
+  let mut found = None;
+  for session in std::fs::read_dir(&root)? {
+    let session = session?;
+    if !session.file_type()?.is_dir() {
+      continue;
+    }
+    let usage = session.path().join("usage.json");
+    if usage.is_file() && found.replace(usage).is_some() {
+      return Err(std::io::Error::other("more than one Grok session with usage in one attempt"));
     }
   }
-  primary.ok_or_else(|| std::io::Error::other("no primary Grok session in this attempt"))
+  found.ok_or_else(|| std::io::Error::other("no Grok session usage in this attempt"))
 }
 
 pub(crate) fn claude_session_summary(root: &Path) -> Option<Summary> {
@@ -422,47 +413,44 @@ mod completion_tests {
   }
 
   #[test]
-  fn grok_waits_for_primary_bill_and_ignores_child_totals() {
+  fn grok_waits_for_the_turn_to_close_and_rejects_ambiguous_sessions() {
     let run = Run::new();
-    let root = run.0.join(crate::runtime::GROK_FORWARD_REL).join("sessions/repo");
-    let primary = root.join("session-1");
-    let child = root.join("child");
-    for (dir, relationship, id) in [(&primary, "primary", "session-1"), (&child, "subagent", "child")] {
-      std::fs::create_dir_all(dir).unwrap();
-      std::fs::write(
-        dir.join("events.jsonl"),
-        format!(r#"{{"type":"turn_started","session_relationship":"{relationship}","session_id":"{id}"}}"#),
-      )
-      .unwrap();
-      std::fs::write(dir.join("updates.jsonl"), "").unwrap();
+    let root = run.0.join(crate::runtime::GROK_FORWARD_REL).join("agent-host/sessions");
+    let primary = root.join("session-1/usage.json");
+    for session in ["session-1", "child"] {
+      std::fs::create_dir_all(root.join(session)).unwrap();
+      std::fs::write(root.join(session).join("meta.json"), "{}").unwrap();
     }
-    let fixture = include_str!("../../tests/fixtures/grok-usage/updates.jsonl");
-    std::fs::write(child.join("updates.jsonl"), fixture.replace("session-1", "child")).unwrap();
     let mut state = Completion::new();
+    std::fs::write(
+      &primary,
+      r#"{"session": {"inputTokens": 5, "outputTokens": 1, "cachedReadTokens": 0, "cacheCreationTokens": 0,
+        "totalTokens": 6, "modelCalls": 1}, "turns": []}"#,
+    )
+    .unwrap();
+    assert!(native_work_started(Agent::Grok, &run.0));
     assert!(run.poll(&mut state, Agent::Grok, true));
-    assert!(!run.artifact("shutdown").exists(), "child completion cannot finish the primary turn");
-    std::fs::write(primary.join("updates.jsonl"), fixture).unwrap();
+    assert!(!run.artifact("shutdown").exists(), "an open turn cannot finish the run");
+
+    let fixture = include_str!("../../tests/fixtures/grok-usage/usage.json");
+    std::fs::write(&primary, fixture).unwrap();
     assert!(run.poll(&mut state, Agent::Grok, true));
     assert!(run.artifact("shutdown").exists());
     assert!(!run.artifact("usage-error").exists());
     let saved = Summary::from_json(&std::fs::read_to_string(run.artifact("usage-final")).unwrap()).unwrap();
     assert!(saved.complete);
-    assert_eq!(saved.tokens.unwrap().input, 20_974, "child spend is already folded into the primary bill");
-    assert_eq!(from_run_dir(Agent::Grok, &run.0).unwrap().llm_round_trips, Some(2));
+    assert_eq!(saved.tokens.unwrap().input, 25_223);
+    assert_eq!(from_run_dir(Agent::Grok, &run.0).unwrap().llm_round_trips, Some(8));
 
     std::fs::File::options()
       .write(true)
-      .open(primary.join("updates.jsonl"))
+      .open(&primary)
       .unwrap()
       .set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
       .unwrap();
     assert!(completed_usage(Agent::Grok, &run.0, &run.0.join("tmp/result.json")).is_none());
-    std::fs::write(
-      child.join("events.jsonl"),
-      r#"{"type":"turn_started","session_relationship":"primary","session_id":"child"}"#,
-    )
-    .unwrap();
-    assert!(grok_transcript(&run.0).is_err(), "ambiguous primaries must not double-count");
+    std::fs::write(root.join("child/usage.json"), fixture).unwrap();
+    assert!(grok_usage_file(&run.0).is_err(), "two bills must not be guessed between");
   }
 
   #[test]

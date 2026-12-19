@@ -341,6 +341,8 @@ For macOS with credentials supplied by zsh, follow the [recommended login setup]
 
 The Claude image pins Claude Code `2.1.287` with Node.js 22 and supports `claude-opus-5-5`. The updated Dockerfile changes the build fingerprint, so existing images rebuild automatically on the next use.
 
+The Grok image pins Grok Build `2.0.25`, the CLI that merged with Cursor's. It accepts a `grok` login made with a Cursor account, and `scsh quota grok` then reports that account's Cursor usage. Grok Build 2.x no longer accepts the model id `grok-build`: use `grok-4.7`.
+
 An account's usage limit is handled apart from that machinery, because it is not a failure
 and no backoff can outlast it. Claude containers arm Claude Code's own limit wait
 (`autoContinueAtUsageLimit`), so a limited session waits for the reset and continues **the
@@ -373,7 +375,8 @@ The built-in workflow reserves 25% of a session window and 10% of a long window.
 Cursor's reviewers and publisher explicitly use `cursor-grok-4.5-high`, so eligibility
 checks its native-model pool (`auto_pool`, the endpoint's legacy name). An exhausted
 named-model pool or aggregate billing gauge does not exclude that route. Grok checks
-shared weekly credits and GrokBuild, not unrelated voice/chat gauges. Cursor's
+shared weekly credits and GrokBuild, not unrelated voice/chat gauges; signed in with a
+Cursor account, it checks that account's native-model pool. Cursor's
 [usage documentation](https://prod.cursor.com/help/models-and-usage/usage-limits)
 distinguishes native models from Auto, which can draw from either pool.
 

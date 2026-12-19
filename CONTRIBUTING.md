@@ -178,9 +178,9 @@ the product; everything else supports it.
   **Pinned harness CLIs:** image rebuilds are keyed on the Dockerfile *text*
   (`runtime::image_build_fingerprint`), so an *unpinned* `npm install -g` freezes whichever
   version happened to be latest the day a machine first built the image — and never moves
-  again. `ARG CLAUDE_CODE_VERSION` and `ARG CURSOR_AGENT_VERSION` exist for that reason:
+  again. `ARG CLAUDE_CODE_VERSION`, `ARG GROK_VERSION`, and `ARG CURSOR_AGENT_VERSION` exist for that reason:
   **bumping the ARG is how a harness CLI moves**, because the changed text flips the
-  fingerprint and forces the rebuild. Both are asserted by unit tests, so a bump is a
+  fingerprint and forces the rebuild. All are asserted by unit tests, so a bump is a
   deliberate, reviewed edit. `autoContinueAtUsageLimit` (the usage-limit wait, see
   `quota::container_settings_json`) needs claude no older than the pinned floor.
 - **Network** only for a *real* container run (it pulls the base image and

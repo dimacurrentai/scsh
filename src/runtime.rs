@@ -3263,7 +3263,13 @@ TAG
   fn dockerfile_grok_stage_points_grok_home_into_repo_tmp() {
     let df = dockerfile();
     assert!(df.contains("FROM scsh-base AS scsh-grok"));
-    assert!(df.contains("npm install -g @xai-official/grok"));
+    // Pinned like claude and cursor. npm's `@xai-official/grok` is the 1.x line, which cannot
+    // use a login made with a Cursor account.
+    assert!(df.contains("ARG GROK_VERSION=2.0.25"));
+    assert!(df.contains("https://x.ai/cli/unified/"));
+    assert!(df.contains("sha256sum -c"));
+    assert!(!df.contains("npm install -g @xai-official/grok"));
+    assert!(df.contains("ENV GROK_DISABLE_AUTOUPDATER=1"));
     assert!(df.contains("ENV GROK_HOME=/home/agent/repo/tmp/.grok"));
     assert!(df.contains("grok --version"));
   }

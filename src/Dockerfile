@@ -250,7 +250,7 @@ USER agent
 
 # --- Claude Code harness image (install harness last) ---
 FROM scsh-base AS scsh-claude
-# Pinned. Bump CLAUDE_CODE_VERSION to rebuild (fingerprint is the Dockerfile text).
+# Bump to rebuild.
 # 2.1.239+ for autoContinueAtUsageLimit; 2.1.287 needs Node >=22.
 ARG CLAUDE_CODE_VERSION=2.1.287
 RUN set -eux; \
@@ -277,23 +277,26 @@ RUN set -eux; \
 ENV CODEX_HOME=/home/agent/repo/tmp/.codex
 USER agent
 
-# --- xAI Grok CLI harness image (install harness last) ---
-# installer needed, and it resolves the target arch itself.
+# --- Grok Build CLI harness image ---
+# Unified 2.x; npm's @xai-official/grok is 1.x, which rejects Cursor logins.
 FROM scsh-base AS scsh-grok
+ARG GROK_VERSION=2.0.25
 RUN set -eux; \
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash -; \
-    apt-get install -y --no-install-recommends nodejs; \
-    rm -rf /var/lib/apt/lists/*; \
-    npm install -g @xai-official/grok; \
-    chmod -R a+rX "$(npm root -g)"; \
+    f="agent-host-${GROK_VERSION}-linux-$(uname -m)"; \
+    cd /tmp; \
+    for e in gz sha256; do curl -fsSLO --retry 3 "https://x.ai/cli/unified/$f.$e"; done; \
+    gunzip "$f.gz"; \
+    sha256sum -c "$f.sha256"; \
+    install -m 755 "$f" /usr/local/bin/agent-host; rm "$f"*; \
+    ln -s agent-host /usr/local/bin/grok; \
     HOME=/tmp grok --version; \
     chown -R agent:agent /home/agent
 ENV GROK_HOME=/home/agent/repo/tmp/.grok
+ENV GROK_DISABLE_AUTOUPDATER=1
 USER agent
 
-# --- Cursor Agent CLI harness image (install harness last) ---
-# cursor-agent --version (and npm installs above) scribble into $HOME as root; without the
-# chown, agent cannot mkdir $HOME/.cursor/projects for the workspace-trust marker.
+# --- Cursor Agent CLI harness image ---
+# --version scribbles into $HOME as root: without the chown, agent cannot mkdir ~/.cursor.
 FROM scsh-base AS scsh-cursor
 ARG CURSOR_AGENT_VERSION=2026.09.15-d2fe57e
 ENV CURSOR_AGENT_HOME=/usr/local/share/cursor-agent
