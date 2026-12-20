@@ -364,7 +364,7 @@ fn installskills_installs_skill_and_symlinks() {
   let manifest = std::fs::read_to_string(d.join(".scsh.yml")).expect("bundled profiles should be installed");
   assert_eq!(manifest.matches("      codex-spark:").count(), 5, "one Spark route per reviewer; got: {manifest}");
   assert_eq!(manifest.matches("      claude-opus-4-8:").count(), 5, "one Opus route per reviewer; got: {manifest}");
-  assert_eq!(manifest.matches("      cursor-auto:").count(), 5, "one Cursor route per reviewer; got: {manifest}");
+  assert_eq!(manifest.matches("      grok-build:").count(), 5, "one Grok route per reviewer; got: {manifest}");
   // The bundle carries NO copy of the delivery-pipeline skill families — they live in
   // their own repositories and install from source, so the bundle can never drift.
   assert!(!manifest.contains("beautiful") && !manifest.contains("gorgeous"), "got: {manifest}");
@@ -647,7 +647,7 @@ fn probe_dedupes_routes_and_exits_by_availability() {
   let r = scsh_env(&repo, &["probe", "code-review", "--json"], &envs);
   assert!(r.code == 0 || r.code == 1, "0 (some route available) or 1 (none): got {} / {}", r.code, r.out);
   assert!(r.out.contains("\"total\": 3"), "5x3 invocations should dedupe to 3 routes; got: {}", r.out);
-  for harness in ["\"codex\"", "\"claude\"", "\"cursor\""] {
+  for harness in ["\"codex\"", "\"claude\"", "\"grok\""] {
     assert!(r.out.contains(harness), "route for {harness} should be probed; got: {}", r.out);
   }
   // An unavailable route always carries an actionable reason; an available one never does.

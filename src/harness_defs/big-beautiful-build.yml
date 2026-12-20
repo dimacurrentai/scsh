@@ -1,6 +1,6 @@
 # Built-in Web UI feature factory. The form supplies the skill's sole intake answer; the
 # canonical bundled skill body owns the delivery contract, so this definition does not copy it.
-description: "Build a complete feature from one brief with Cursor — code, demo, docs, and passing tests."
+description: "Build a complete feature from one brief with Grok Build — code, demo, docs, and passing tests."
 params:
   FEATURE:
     type: text
@@ -8,8 +8,9 @@ params:
 steps:
   build:
     agent:
-      harness: cursor
-      model: auto
+      harness: grok
+      model: grok-4.7
+      effort: high
     skill: big-beautiful-build
     inputs:
       FEATURE: params.FEATURE

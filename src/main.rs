@@ -12128,7 +12128,7 @@ fn print_help_defs() {
   help_row("demo-loop-do-while", "Agent-driven loop: increment until a compare step says stop.");
   help_row("demo-loop-break", "Early exit: check first, then skip the rest of the loop body.");
   help_row("gorgeous-pipeline", "The review loop on YOUR branch: prepare PR-DESCRIPTION.md, then the 15-route");
-  help_cont("Opus/Codex/Cursor fleet loops decide -> fix -> review until the approval bar is met.");
+  help_cont("Opus/Codex/Grok fleet loops decide -> fix -> review until the approval bar is met.");
   help_cont("Feedback rides the loop-carried channel, so review comments never enter git history.");
   println!();
 }
