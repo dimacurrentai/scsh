@@ -5,8 +5,9 @@ description: "Count to two, then break from the first step of a do-while body."
 steps:
   initialize:
     agent:
-      harness: cursor
-      model: auto
+      harness: grok
+      model: grok-4.7
+      effort: low
     prompt: |
       Initialize the demo counter to zero. Do not change files or commit.
     output:
@@ -18,8 +19,9 @@ steps:
       INITIAL_COUNT: initialize.count
       PREVIOUS_COUNT: carry.count
     agent:
-      harness: cursor
-      model: auto
+      harness: grok
+      model: grok-4.7
+      effort: low
     prompt: |
       Read PREVIOUS_COUNT when it is non-empty; otherwise read INITIAL_COUNT. Return that value
       as `count`. Set `SCSH_LOOP_BREAK` to true when count is at least two, otherwise false.
@@ -35,8 +37,9 @@ steps:
     inputs:
       COUNT: check.count
     agent:
-      harness: cursor
-      model: auto
+      harness: grok
+      model: grok-4.7
+      effort: low
     prompt: |
       Return COUNT plus one as `count`. Do not change files or commit.
     output:
@@ -47,8 +50,9 @@ steps:
     inputs:
       COUNT: increment.count
     agent:
-      harness: cursor
-      model: auto
+      harness: grok
+      model: grok-4.7
+      effort: low
     prompt: |
       Return COUNT unchanged as `count`, and set `SCSH_DO_WHILE_REPEAT` to true. The check step,
       not this step, is responsible for ending the loop. Do not change files or commit.

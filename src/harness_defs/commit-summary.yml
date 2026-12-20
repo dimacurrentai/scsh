@@ -1,7 +1,7 @@
 # Built-in workflow demo: three models independently analyze recent commits, then each model
-# reads all three committed reports and corrects its own before Cursor Composer writes one final
+# reads all three committed reports and corrects its own before Grok Build Composer writes one final
 # summary. The report commits are the file handoff between otherwise isolated workflow clones.
-description: "Three models analyze and cross-correct recent commits; Cursor Composer writes one summary."
+description: "Three models analyze and cross-correct recent commits; Grok Build Composer writes one summary."
 params:
   DAYS:
     type: int
@@ -146,7 +146,7 @@ steps:
   compose_summary:
     needs: correct_claude, correct_codex, correct_grok
     agent:
-      harness: cursor
+      harness: grok
       model: composer-2.5-fast
     inputs:
       DAYS: params.DAYS

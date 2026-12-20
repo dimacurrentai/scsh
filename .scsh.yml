@@ -14,9 +14,10 @@ skills:
       claude-opus-4-8:
         harness: claude
         model: claude-opus-4-8
-      cursor-auto:
-        harness: cursor
-        model: auto
+      grok-build:
+        harness: grok
+        model: grok-4.7
+        effort: high
   justification-reviewer:
     profile: code-review
     timeout: 1200
@@ -29,9 +30,10 @@ skills:
       claude-opus-4-8:
         harness: claude
         model: claude-opus-4-8
-      cursor-auto:
-        harness: cursor
-        model: auto
+      grok-build:
+        harness: grok
+        model: grok-4.7
+        effort: high
   reviewability-reviewer:
     profile: code-review
     timeout: 1200
@@ -44,9 +46,10 @@ skills:
       claude-opus-4-8:
         harness: claude
         model: claude-opus-4-8
-      cursor-auto:
-        harness: cursor
-        model: auto
+      grok-build:
+        harness: grok
+        model: grok-4.7
+        effort: high
   sanity-reviewer:
     profile: code-review
     timeout: 1200
@@ -59,9 +62,10 @@ skills:
       claude-opus-4-8:
         harness: claude
         model: claude-opus-4-8
-      cursor-auto:
-        harness: cursor
-        model: auto
+      grok-build:
+        harness: grok
+        model: grok-4.7
+        effort: high
   testing-reviewer:
     profile: code-review
     timeout: 1200
@@ -74,9 +78,10 @@ skills:
       claude-opus-4-8:
         harness: claude
         model: claude-opus-4-8
-      cursor-auto:
-        harness: cursor
-        model: auto
+      grok-build:
+        harness: grok
+        model: grok-4.7
+        effort: high
   harness-smoke:
     profile: harness-smoke
     timeout: 600

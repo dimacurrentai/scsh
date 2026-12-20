@@ -2243,7 +2243,7 @@ mod tests {
 
     let compose = def.steps.iter().find(|s| s.id == "compose_summary").unwrap();
     assert_eq!(compose.needs, correction_ids.map(str::to_string).to_vec());
-    assert_eq!(compose.agent().unwrap().harness, crate::config::Harness::Cursor);
+    assert_eq!(compose.agent().unwrap().harness, crate::config::Harness::Grok);
     assert_eq!(compose.agent().unwrap().model.as_deref(), Some("composer-2.5-fast"));
     assert!(compose.commits && compose.task().unwrap().body().contains("COMMIT-SUMMARY.md"));
   }
@@ -2322,13 +2322,13 @@ mod tests {
   fn report_order_keeps_every_lap_of_a_do_while_inside_the_loop_slot() {
     let order = ReportOrder::new(&builtin("gorgeous-pipeline").steps);
     assert_eq!(order.key("prepare", 1, 1), [1, 1]);
-    assert_eq!(order.key("initial_testing_cursor", 1, 1), [16, 1]);
+    assert_eq!(order.key("initial_testing_grok", 1, 1), [16, 1]);
     // The whole decide…collect body is one top-level slot; its steps rank inside it.
     assert_eq!(order.key("decide", 3, 1), [17, 3, 1, 1]);
     assert_eq!(order.key("fix", 3, 1), [17, 3, 2, 1]);
     assert_eq!(order.key("collect", 3, 1), [17, 3, 19, 1]);
     assert!(order.key("decide", 2, 1) > order.key("collect", 1, 1), "a later lap sorts above an earlier one");
-    assert!(order.key("decide", 1, 1) > order.key("initial_testing_cursor", 1, 1));
+    assert!(order.key("decide", 1, 1) > order.key("initial_testing_grok", 1, 1));
     // Loop numbers are values, not digits: lap 10 stays above lap 9.
     assert!(order.key("decide", 10, 1) > order.key("collect", 9, 1));
 
@@ -2498,14 +2498,14 @@ mod tests {
       "the round report is a structured object, not a prose blob"
     );
 
-    // The bundled route standard, both batches: 5 profiles × (Opus 4.8, Codex Spark, Cursor Auto).
+    // The bundled route standard, both batches: 5 profiles × (Opus 4.8, Codex Spark, Grok Build).
     let initial: Vec<&Step> = def.steps.iter().filter(|s| s.id.starts_with("initial_")).collect();
     let reviewers: Vec<&Step> = def.steps.iter().filter(|s| s.id.starts_with("review_")).collect();
     assert_eq!((initial.len(), reviewers.len()), (15, 15));
     for batch in [&initial, &reviewers] {
       assert_eq!(batch.iter().filter(|r| r.id.ends_with("_opus")).count(), 5);
       assert_eq!(batch.iter().filter(|r| r.id.ends_with("_terra")).count(), 5);
-      assert_eq!(batch.iter().filter(|r| r.id.ends_with("_cursor")).count(), 5);
+      assert_eq!(batch.iter().filter(|r| r.id.ends_with("_grok")).count(), 5);
     }
     let mut actual_reviewer_skills = std::collections::BTreeSet::new();
     for r in initial.iter().chain(&reviewers) {
@@ -2887,8 +2887,8 @@ steps:
     assert_eq!(build.params[0].ty, ParamType::Text);
     assert!(build.params[0].required);
     let step = &build.steps[0];
-    assert_eq!(step.agent().unwrap().harness, crate::config::Harness::Cursor);
-    assert_eq!(step.agent().unwrap().model.as_deref(), Some("auto"));
+    assert_eq!(step.agent().unwrap().harness, crate::config::Harness::Grok);
+    assert_eq!(step.agent().unwrap().model.as_deref(), Some("grok-4.7"));
     assert!(step.commits);
     assert_eq!(step.artifacts, ["big-beautiful-build.md"]);
     match step.task().unwrap() {
